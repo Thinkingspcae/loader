@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22><rect width=%2264%22 height=%2264%22 rx=%2214%22 fill=%22%23090b18%22/><circle cx=%2232%22 cy=%2232%22 r=%2214%22 fill=%22%2369f0ff%22/></svg>">
+  <title>Neon Dash</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      overflow: hidden;
+      background: #090b18;
+      color: #fff;
+      font-family: Inter, system-ui, sans-serif;
+      user-select: none;
+    }
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      touch-action: none;
+    }
+    .hud {
+      position: fixed;
+      inset: 18px 20px auto;
+      display: flex;
+      justify-content: space-between;
+      pointer-events: none;
+      text-transform: uppercase;
+      letter-spacing: .12em;
+      font-size: 12px;
+      text-shadow: 0 2px 12px #000;
+    }
+    .hud strong { font-size: 18px; }
+  </style>
+</head>
+<body>
+  <canvas id="game" aria-label="Neon Dash game"></canvas>
+  <div class="hud">
+    <div>Score<br><strong id="score">0</strong></div>
+    <div>Best<br><strong id="best">0</strong></div>
+  </div>
+  <script>
+    const canvas = document.querySelector('#game');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.querySelector('#score');
+    const bestEl = document.querySelector('#best');
+    let width = 0;
+    let height = 0;
+    let dpr = 1;
+    let player;
+    let obstacles = [];
+    let particles = [];
+    let stars = [];
+    let score = 0;
+    let best = Number(localStorage.getItem('neon-dash-best') || 0);
+    let running = false;
+    let speed = 330;
+    let last = 0;
+    let spawnTimer = 0;
+    bestEl.textContent = best;
+
+    function resize() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      width = window.innerWidth;
+      height = window.innerHeight;
+      canvas.width = width * dpr;
+      canvas.height = height * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      stars = Array.from({ length: 90 }, () => ({
+        x: Math.random() * width,
+        y: Math.random() * height,
+        r: Math.random() * 1.5 + .2,
+        a: Math.random() * .7 + .3
+      }));
+      if (!player) resetPlayer();
+    }
+
+    function resetPlayer() {
+      player = { x: width * .25, y: height * .55, vy: 0, r: 17 };
+    }
+
+    function reset() {
+      resetPlayer();
+      obstacles = [];
+      particles = [];
+      score = 0;
+      speed = 330;
+      spawnTimer = .8;
+      running = true;
+      last = performance.now();
+      scoreEl.textContent = '0';
+    }
+
+    function burst(x, y, color) {
+      for (let i = 0; i < 16; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const force = Math.random() * 180 + 40;
+        particles.push({
+          x, y,
+          vx: Math.cos(angle) * force,
+          vy: Math.sin(angle) * force,
+          life: 1,
+          color
+        });
+      }
+    }
+
+    function spawn() {
+      const gap = Math.max(150, 235 - score * 1.2);
+      const margin = 80;
+      const gapY = margin + Math.random() * Math.max(1, height - gap - margin * 2);
+      obstacles.push({ x: width + 40, gapY, gap, w: 60, passed: false });
+    }
+
+    function flap() {
+      if (!running) {
+        reset();
+        return;
+      }
+      player.vy = -390;
+    }
+
+    function update(dt) {
+      if (running) {
+        player.vy += 980 * dt;
+        player.y += player.vy * dt;
+        speed += 5 * dt;
+        spawnTimer -= dt;
+        if (spawnTimer <= 0) {
+          spawn();
+          spawnTimer = Math.max(.85, 1.45 - score * .008);
+        }
+        for (const o of obstacles) {
+          o.x -= speed * dt;
+          if (!o.passed && o.x + o.w < player.x) {
+            o.passed = true;
+            score++;
+            scoreEl.textContent = score;
+          }
+          if (
+            player.x + player.r > o.x &&
+            player.x - player.r < o.x + o.w &&
+            (player.y - player.r < o.gapY || player.y + player.r > o.gapY + o.gap)
+          ) end();
+        }
+        obstacles = obstacles.filter(o => o.x + o.w > -20);
+        if (player.y - player.r < 0 || player.y + player.r > height) end();
+      }
+      for (const p of particles) {
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vy += 300 * dt;
+        p.life -= dt * 1.8;
+      }
+      particles = particles.filter(p => p.life > 0);
+    }
+
+    function end() {
+      if (!running) return;
+      running = false;
+      burst(player.x, player.y, '#69f0ff');
+      if (score > best) {
+        best = score;
+        localStorage.setItem('neon-dash-best', String(best));
+        bestEl.textContent = best;
+      }
+    }
+
+    function draw() {
+      const gradient = ctx.createLinearGradient(0, 0, 0, height);
+      gradient.addColorStop(0, '#10162f');
+      gradient.addColorStop(1, '#080912');
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, width, height);
+
+      for (const star of stars) {
+        ctx.globalAlpha = star.a;
+        ctx.fillStyle = '#bdecff';
+        ctx.beginPath();
+        ctx.arc(star.x, star.y, star.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
+      for (const o of obstacles) {
+        ctx.fillStyle = '#ff5d8f';
+        ctx.shadowColor = '#ff5d8f';
+        ctx.shadowBlur = 18;
+        ctx.fillRect(o.x, 0, o.w, o.gapY);
+        ctx.fillRect(o.x, o.gapY + o.gap, o.w, height - o.gapY - o.gap);
+      }
+      ctx.shadowBlur = 0;
+
+      ctx.fillStyle = '#69f0ff';
+      ctx.shadowColor = '#69f0ff';
+      ctx.shadowBlur = 20;
+      ctx.beginPath();
+      ctx.arc(player.x, player.y, player.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+
+      for (const p of particles) {
+        ctx.globalAlpha = Math.max(0, p.life);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(p.x, p.y, 4, 4);
+      }
+      ctx.globalAlpha = 1;
+
+      if (!running) {
+        ctx.fillStyle = 'rgba(5, 7, 20, .72)';
+        ctx.fillRect(0, 0, width, height);
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#fff';
+        ctx.font = '800 42px system-ui';
+        ctx.fillText(score ? 'Run complete' : 'Neon Dash', width / 2, height / 2 - 26);
+        ctx.font = '600 16px system-ui';
+        ctx.fillStyle = '#aeb8d8';
+        ctx.fillText(score ? `Score ${score} - Tap to retry` : 'Tap or press Space to start', width / 2, height / 2 + 22);
+      }
+    }
+
+    function loop(now) {
+      const dt = Math.min(.032, (now - last) / 1000 || 0);
+      last = now;
+      update(dt);
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    addEventListener('resize', resize);
+    addEventListener('keydown', event => {
+      if (event.code === 'Space' || event.code === 'ArrowUp') {
+        event.preventDefault();
+        flap();
+      }
+    });
+    canvas.addEventListener('pointerdown', event => {
+      event.preventDefault();
+      flap();
+    });
+
+    resize();
+    reset();
+    running = false;
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>

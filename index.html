@@ -308,6 +308,11 @@ body {
 </style>
 </head>
 <body>
+<script>
+  if (!new URLSearchParams(location.search).has('vortex')) {
+    location.replace('./game.html');
+  }
+</script>
 <div xmlns="http://www.w3.org/1999/xhtml" id="vtx" class="vtx" data-state="busy">
   <div class="vtx-grid"></div>
   <div class="vtx-card">
